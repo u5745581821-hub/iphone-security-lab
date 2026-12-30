@@ -1,0 +1,99 @@
+const express = require("express");
+const multer = require("multer");
+const path = require("path");
+const fs = require("fs");
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const ADMIN_SECRET = process.env.ADMIN_SECRET || "change-moi";
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
+
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
+
+const sessions = new Map();
+
+const upload = multer({
+  dest: UPLOAD_DIR,
+  limits: { fileSize: 25 * 1024 * 1024 }
+});
+
+function adminOnly(req, res, next) {
+  if (req.get("x-admin-secret") !== ADMIN_SECRET) {
+    return res.status(403).json({ error: "Accès refusé" });
+  }
+  next();
+}
+
+// L'administrateur crée un lien de partage.
+app.post("/api/sessions", adminOnly, (req, res) => {
+  const token = require("crypto").randomBytes(24).toString("hex");
+  sessions.set(token, {
+    consent: false,
+    files: [],
+    createdAt: new Date().toISOString()
+  });
+  res.json({ token, link: `/index.html?token=${token}` });
+});
+
+// Le participant donne son accord explicite.
+app.post("/api/consent", (req, res) => {
+  const session = sessions.get(req.body.token);
+  if (!session) return res.status(404).json({ error: "Lien invalide" });
+
+  session.consent = req.body.accepted === true;
+  res.json({ consent: session.consent });
+});
+
+// Le participant choisit lui-même les fichiers à envoyer.
+app.post("/api/upload", upload.array("files", 20), (req, res) => {
+  const session = sessions.get(req.body.token);
+
+  if (!session || !session.consent) {
+    for (const file of req.files || []) fs.unlinkSync(file.path);
+    return res.status(403).json({ error: "Accord requis" });
+  }
+
+  const saved = (req.files || []).map(file => ({
+    name: file.originalname,
+    storedName: file.filename,
+    size: file.size,
+    date: new Date().toISOString()
+  }));
+
+  session.files.push(...saved);
+  res.json({ uploaded: saved.length });
+});
+
+// Tableau de bord : liste des fichiers volontairement envoyés.
+app.get("/api/admin/sessions", adminOnly, (req, res) => {
+  res.json([...sessions.entries()].map(([token, session]) => ({
+    token,
+    consent: session.consent,
+    files: session.files,
+    createdAt: session.createdAt
+  })));
+});
+
+// Téléchargement par l'administrateur.
+app.get("/api/admin/download/:token/:storedName", adminOnly, (req, res) => {
+  const session = sessions.get(req.params.token);
+  if (!session) return res.sendStatus(404);
+
+  const file = session.files.find(f => f.storedName === req.params.storedName);
+  if (!file) return res.sendStatus(404);
+
+  res.download(path.join(UPLOAD_DIR, file.storedName), file.name);
+});
+
+app.get("/", (req, res) => {
+  res.send("Laboratoire de partage avec consentement explicite.");
+});
+
+app.listen(PORT, () => {
+  console.log(`Serveur démarré sur le port ${PORT}`);
+});
