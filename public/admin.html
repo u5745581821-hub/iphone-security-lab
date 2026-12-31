@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>iPhone Security Lab — Dashboard</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #101522;
+      color: white;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 20px;
+    }
+    .container {
+      max-width: 700px;
+      margin: auto;
+    }
+    .card {
+      background: #1a2333;
+      border-radius: 20px;
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 12px 30px rgba(0,0,0,.25);
+    }
+    h1 {
+      font-size: 25px;
+      margin-top: 0;
+    }
+    h2 {
+      font-size: 19px;
+      margin-top: 0;
+    }
+    input {
+      width: 100%;
+      padding: 14px;
+      margin: 8px 0 12px;
+      border: 0;
+      border-radius: 10px;
+      background: #273247;
+      color: white;
+      font-size: 16px;
+    }
+    button {
+      width: 100%;
+      padding: 14px;
+      border: 0;
+      border-radius: 10px;
+      background: #16834a;
+      color: white;
+      font-weight: bold;
+      font-size: 16px;
+      margin-top: 8px;
+    }
+    button.secondary {
+      background: #315a91;
+    }
+    .status {
+      margin-top: 15px;
+      color: #b8c5d8;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+    .session {
+      border-top: 1px solid #334056;
+      padding-top: 15px;
+      margin-top: 15px;
+    }
+    .ok {
+      color: #55d98b;
+      font-weight: bold;
+    }
+    .waiting {
+      color: #ffd166;
+      font-weight: bold;
+    }
+    .file {
+      background: #222d40;
+      padding: 10px;
+      border-radius: 9px;
+      margin-top: 8px;
+    }
+    a {
+      color: #7db7ff;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>iPhone Security Lab</h1>
+    <p>Tableau de contrôle du laboratoire</p>
+  </div>
+  <div class="card">
+    <h2>Créer un lien de laboratoire</h2>
+<input
+  id="secret"
+  type="password"
+  placeholder="ADMIN_SECRET"
+>
+<button id="create">
+  CRÉER UN LIEN
+</button>
+<div id="createStatus" class="status"></div>
+  </div>
+  <div class="card">
+    <h2>Lien créé</h2>
+<div id="linkArea" class="status">
+  Aucun lien pour le moment.
+</div>
+<button
+  id="copy"
+  class="secondary"
+  style="display:none;"
+>
+  COPIER LE LIEN
+</button>
+  </div>
+  <div class="card">
+    <h2>Sessions</h2>
+<button
+  id="refresh"
+  class="secondary"
+>
+  ACTUALISER
+</button>
+<div id="sessions" class="status">
+  Aucune session chargée.
+</div>
+  </div>
+</div>
+<script>
+  const secretInput = document.getElementById("secret");
+  const createButton = document.getElementById("create");
+  const createStatus = document.getElementById("createStatus");
+  const linkArea = document.getElementById("linkArea");
+  const copyButton = document.getElementById("copy");
+  const refreshButton = document.getElementById("refresh");
+  const sessionsArea = document.getElementById("sessions");
+  let currentLink = "";
+  createButton.addEventListener("click", async () => {
+    const secret = secretInput.value.trim();
+    if (!secret) {
+      createStatus.textContent =
+        "Entre d'abord ton ADMIN_SECRET.";
+      return;
+    }
+    createStatus.textContent =
+      "Création du lien...";
+    try {
+      const response = await fetch("/api/sessions", {
+        method: "POST",
+        headers: {
+          "x-admin-secret": secret,
+          "Content-Type": "application/json"
+        }
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Impossible de créer le lien."
+        );
+      }
+      currentLink =
+        window.location.origin + result.link;
+      linkArea.innerHTML =
+        "<strong>Lien :</strong><br><br>" +
+        "<a href=\"" +
+        currentLink +
+        "\" target=\"_blank\">" +
+        currentLink +
+        "</a>";
+      copyButton.style.display = "block";
+      createStatus.textContent =
+        "Lien créé avec succès.";
+      refreshSessions();
+    } catch (error) {
+      createStatus.textContent =
+        error.message;
+    }
+  });
+  copyButton.addEventListener("click", async () => {
+    if (!currentLink) return;
+    try {
+      await navigator.clipboard.writeText(currentLink);
+      copyButton.textContent =
+        "LIEN COPIÉ ✓";
+      setTimeout(() => {
+        copyButton.textContent =
+          "COPIER LE LIEN";
+      }, 2000);
+    } catch {
+      alert(currentLink);
+    }
+  });
+  refreshButton.addEventListener("click", refreshSessions);
+  async function refreshSessions() {
+    const secret = secretInput.value.trim();
+    if (!secret) {
+      sessionsArea.textContent =
+        "Entre ton ADMIN_SECRET pour voir les sessions.";
+      return;
+    }
+    sessionsArea.textContent =
+      "Chargement...";
+    try {
+      const response = await fetch(
+        "/api/admin/sessions",
+        {
+          headers: {
+            "x-admin-secret": secret
+          }
+        }
+      );
+      const sessions =
+        await response.json();
+      if (!response.ok) {
+        throw new Error(
+          sessions.error || "Accès refusé."
+        );
+      }
+      if (!sessions.length) {
+        sessionsArea.textContent =
+          "Aucune session.";
+        return;
+      }
+      sessionsArea.innerHTML = "";
+      sessions.forEach((session, index) => {
+        const div =
+          document.createElement("div");
+        div.className = "session";
+        const consentText =
+          session.consent
+            ? '<span class="ok">AUTORISATION ACCORDÉE</span>'
+            : '<span class="waiting">EN ATTENTE D’AUTORISATION</span>';
+        div.innerHTML =
+          "<strong>Session " +
+          (index + 1) +
+          "</strong><br><br>" +
+          "État : " +
+          consentText +
+          "<br><br>" +
+          "Fichiers partagés : " +
+          session.files.length +
+          "<br><br>" +
+          "Créée le : " +
+          new Date(session.createdAt)
+            .toLocaleString("fr-FR");
+        if (session.files.length) {
+          const filesTitle =
+            document.createElement("div");
+          filesTitle.style.marginTop =
+            "15px";
+          filesTitle.innerHTML =
+            "<strong>Fichiers :</strong>";
+          div.appendChild(filesTitle);
+          session.files.forEach(file => {
+            const fileDiv =
+              document.createElement("div");
+            fileDiv.className = "file";
+            const downloadUrl =
+              "/api/admin/download/" +
+              encodeURIComponent(session.token) +
+              "/" +
+              encodeURIComponent(file.storedName);
+            fileDiv.innerHTML =
+              file.name +
+              " — " +
+              Math.round(file.size / 1024) +
+              " Ko<br><br>" +
+              "<a href=\"" +
+              downloadUrl +
+              "\" " +
+              "target=\"_blank\" " +
+              "class=\"download-link\">" +
+              "Télécharger" +
+              "</a>";
+            div.appendChild(fileDiv);
+            fileDiv
+              .querySelector(".download-link")
+              .addEventListener("click", async (event) => {
+                event.preventDefault();
+                const link =
+                  event.currentTarget;
+                const downloadResponse =
+                  await fetch(
+                    link.href,
+                    {
+                      headers: {
+                        "x-admin-secret":
+                          secret
+                      }
+                    }
+                  );
+                if (!downloadResponse.ok) {
+                  alert(
+                    "Téléchargement refusé."
+                  );
+                  return;
+                }
+                const blob =
+                  await downloadResponse.blob();
+                const url =
+                  URL.createObjectURL(blob);
+                const a =
+                  document.createElement("a");
+                a.href = url;
+                a.download = file.name;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+              });
+          });
+        }
+        sessionsArea.appendChild(div);
+      });
+    } catch (error) {
+      sessionsArea.textContent =
+        error.message;
+    }
+  }
+</script>
+</body>
+</html>
